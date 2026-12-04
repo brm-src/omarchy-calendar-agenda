@@ -55,6 +55,15 @@ END:VCALENDAR
             "https://meet.google.com/abc",
         )
 
+    def test_drops_oversized_links(self):
+        now = datetime.now().astimezone()
+        ics = f"BEGIN:VCALENDAR\nBEGIN:VEVENT\nDTSTART;VALUE=DATE:{now:%Y%m%d}\nRRULE:FREQ=DAILY\nSUMMARY:Normal\nURL:https://example.test/" + "x" * (4 * 1024 * 1024) + "\nEND:VEVENT\nEND:VCALENDAR\n"
+        events = module.parse_events(ics, now, now.date() + module.timedelta(days=30))
+        self.assertEqual(len(events), 31)
+        self.assertTrue(all(event["url"] == "" and event["title"] == "Normal" for event in events))
+        self.assertLess(len(json.dumps(events).encode()), 256 * 1024)
+        self.assertEqual(module.event_link({"URL": ({}, "httpx://example.test")}), "")
+
     def test_extracts_conference_property(self):
         self.assertEqual(
             module.event_link({"CONFERENCE": ({}, "https://teams.example.test/meeting/123")}),

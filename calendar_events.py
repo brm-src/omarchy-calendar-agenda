@@ -20,6 +20,9 @@ MAX_FEED_BYTES = 8_000_000
 MAX_CALENDARS = 16
 MAX_CALENDAR_NAME = 128
 MAX_URL_LENGTH = 4096
+# Each occurrence repeats its link, so an oversized one is dropped: with the
+# 512-character title and location limits this keeps 64 events well under 256 KiB.
+MAX_EVENT_LINK = 2048
 WEEKDAYS = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"]
 LANG = "es"
 
@@ -158,8 +161,10 @@ def event_link(values: dict[str, tuple[dict[str, str], str]]) -> str:
     for candidate in candidates:
         match = pattern.search(candidate)
         if match:
-            return match.group(0).rstrip(".,;:)]}")
-    return next((candidate.splitlines()[0] for candidate in candidates if candidate.startswith("http")), "")
+            link = match.group(0).rstrip(".,;:)]}")
+            return link if len(link) <= MAX_EVENT_LINK else ""
+    link = next((candidate.splitlines()[0] for candidate in candidates if candidate.startswith(("http://", "https://"))), "")
+    return link if len(link) <= MAX_EVENT_LINK else ""
 
 
 def parse_events(text: str, now: datetime, horizon: date, calendar_name: str = "") -> list[dict[str, object]]:
