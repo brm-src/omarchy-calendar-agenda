@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 BarWidget {
@@ -304,7 +305,7 @@ BarWidget {
           Text {
             anchors.verticalCenter: parent.verticalCenter
             text: "󰃭"
-            color: Color.accent
+            color: Commons.Color.accent
             font.family: Style.font.menuFamily
             font.pixelSize: Style.font.subtitle
           }
@@ -315,7 +316,7 @@ BarWidget {
             Text {
               textFormat: Text.PlainText
               text: root.words("AGENDA", "AGENDA")
-              color: Color.menu.text
+              color: Commons.Color.menu.text
               font.family: Style.font.menuFamily
               font.pixelSize: Style.font.title
               font.bold: true
@@ -329,7 +330,7 @@ BarWidget {
                 : (root.visibleEventCount > 0
                   ? root.visibleEventCount + " " + root.words("eventos en la vista", "events in view")
                   : root.words("Calendario privado", "Private calendar"))
-              color: Util.alpha(Color.menu.text, 0.55)
+              color: Util.alpha(Commons.Color.menu.text, 0.55)
               font.family: Style.font.menuFamily
               font.pixelSize: Style.font.caption
               elide: Text.ElideRight
@@ -344,7 +345,7 @@ BarWidget {
             PanelActionButton {
               size: Style.space(24)
               iconText: "↻"
-              foreground: Color.menu.text
+              foreground: Commons.Color.menu.text
               fontFamily: Style.font.menuFamily
               tooltipText: root.words("Actualizar (R)", "Refresh (R)")
               enabled: !root.loading
@@ -353,7 +354,7 @@ BarWidget {
             PanelActionButton {
               size: Style.space(24)
               iconText: "×"
-              foreground: Color.menu.text
+              foreground: Commons.Color.menu.text
               fontFamily: Style.font.menuFamily
               tooltipText: root.words("Cerrar", "Close")
               onClicked: root.closePanel()
@@ -361,14 +362,14 @@ BarWidget {
           }
         }
 
-        PanelSeparator { foreground: Color.menu.text }
+        PanelSeparator { foreground: Commons.Color.menu.text }
 
         ButtonGroup {
           width: parent.width
           focusable: false
-          foreground: Color.menu.text
-          background: Color.menu.background
-          accent: Color.accent
+          foreground: Commons.Color.menu.text
+          background: Commons.Color.menu.background
+          accent: Commons.Color.accent
           fontFamily: Style.font.menuFamily
           value: root.viewMode
           options: [
@@ -387,7 +388,7 @@ BarWidget {
             size: Style.space(28)
             iconText: "‹"
             enabled: root.canMove(-1)
-            foreground: Color.menu.text
+            foreground: Commons.Color.menu.text
             fontFamily: Style.font.menuFamily
             tooltipText: root.words("Anterior ([)", "Previous ([)")
             onClicked: root.move(-1)
@@ -398,7 +399,7 @@ BarWidget {
             height: parent.height
             textFormat: Text.PlainText
             text: root.viewTitle()
-            color: Color.menu.text
+            color: Commons.Color.menu.text
             font.family: Style.font.menuFamily
             font.pixelSize: Style.font.body
             font.bold: true
@@ -411,7 +412,7 @@ BarWidget {
             size: Style.space(28)
             iconText: "›"
             enabled: root.canMove(1)
-            foreground: Color.menu.text
+            foreground: Commons.Color.menu.text
             fontFamily: Style.font.menuFamily
             tooltipText: root.words("Siguiente (])", "Next (])")
             onClicked: root.move(1)
@@ -436,7 +437,7 @@ BarWidget {
               ? root.words("Actualizado", "Updated") + " " + root.formatClock(root.updatedAt)
                 + (root.lastCalendarSummary !== "" ? "  ·  " + root.lastCalendarSummary : "")
               : ""
-            color: Util.alpha(Color.menu.text, 0.45)
+            color: Util.alpha(Commons.Color.menu.text, 0.45)
             font.family: Style.font.menuFamily
             font.pixelSize: Style.font.caption
             elide: Text.ElideRight
@@ -449,7 +450,7 @@ BarWidget {
           width: parent.width
           textFormat: Text.PlainText
           text: "⚠ " + root.errorMessage
-          color: Color.accent
+          color: Commons.Color.accent
           font.family: Style.font.menuFamily
           font.pixelSize: Style.font.caption
           wrapMode: Text.Wrap
@@ -478,7 +479,7 @@ BarWidget {
               height: parent.height
               textFormat: Text.PlainText
               text: modelData.label || ""
-              color: Color.accent
+              color: Commons.Color.accent
               font.family: Style.font.menuFamily
               font.pixelSize: Style.font.caption
               font.bold: true
@@ -490,8 +491,8 @@ BarWidget {
               id: eventSurface
               visible: modelData.kind === "event"
               anchors.fill: parent
-              foreground: Color.menu.text
-              accent: Color.accent
+              foreground: Commons.Color.menu.text
+              accent: Commons.Color.accent
               radius: Style.cornerRadius
 
               Row {
@@ -505,7 +506,7 @@ BarWidget {
                   y: eventInfo.y + (eventTitle.height - height) / 2
                   textFormat: Text.PlainText
                   text: entry.allDay ? root.words("TODO EL DÍA", "ALL DAY") : String(entry.time || "")
-                  color: entry.allDay ? Color.accent : Util.alpha(Color.menu.text, 0.6)
+                  color: entry.allDay ? Commons.Color.accent : Util.alpha(Commons.Color.menu.text, 0.6)
                   font.family: Style.font.menuFamily
                   font.pixelSize: Style.font.caption
                   font.bold: entry.allDay
@@ -524,7 +525,7 @@ BarWidget {
                     width: parent.width
                     textFormat: Text.PlainText
                     text: String(entry.title || root.words("Sin título", "Untitled"))
-                    color: Color.menu.text
+                    color: Commons.Color.menu.text
                     font.family: Style.font.menuFamily
                     font.pixelSize: Style.font.body
                     elide: Text.ElideRight
@@ -535,7 +536,7 @@ BarWidget {
                     visible: text !== ""
                     textFormat: Text.PlainText
                     text: modelData.kind === "event" ? root.eventMeta(entry) : ""
-                    color: Util.alpha(Color.menu.text, 0.5)
+                    color: Util.alpha(Commons.Color.menu.text, 0.5)
                     font.family: Style.font.menuFamily
                     font.pixelSize: Style.font.caption
                     elide: Text.ElideRight
@@ -558,7 +559,7 @@ BarWidget {
           width: parent.width
           textFormat: Text.PlainText
           text: root.emptyMessage()
-          color: root.errorMessage !== "" ? Color.accent : Util.alpha(Color.menu.text, 0.55)
+          color: root.errorMessage !== "" ? Commons.Color.accent : Util.alpha(Commons.Color.menu.text, 0.55)
           font.family: Style.font.menuFamily
           font.pixelSize: Style.font.bodySmall
           wrapMode: Text.Wrap
@@ -570,7 +571,7 @@ BarWidget {
           width: parent.width
           textFormat: Text.PlainText
           text: root.words("R actualiza · clic en un evento abre su enlace", "R refreshes · click an event to open its link")
-          color: Util.alpha(Color.menu.text, 0.32)
+          color: Util.alpha(Commons.Color.menu.text, 0.32)
           font.family: Style.font.menuFamily
           font.pixelSize: Style.font.caption
           horizontalAlignment: Text.AlignHCenter
@@ -593,7 +594,7 @@ BarWidget {
     tooltipText: root.words("Agenda de calendario", "Calendar agenda")
     active: root.opened
     useActiveColor: true
-    activeColor: Color.accent
+    activeColor: Commons.Color.accent
 
     onPressed: function(mouseButton) {
       if (mouseButton === Qt.MiddleButton) root.refresh()
