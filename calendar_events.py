@@ -6,6 +6,8 @@ import argparse
 import json
 import os
 import re
+import signal
+import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable
@@ -16,6 +18,11 @@ from zoneinfo import ZoneInfo
 CONFIG_PATH = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "omarchy" / "calendar-widget" / "config.json"
 HORIZON_DAYS = 30
 MAX_EVENTS = 64
+# ponytail: truncate very large feeds; use a streaming top-k parser if needed.
+MAX_OCCURRENCES = MAX_EVENTS * 8
+MAX_VEVENTS = 2048
+MAX_DATE_ITERATIONS = 200_000
+WORKER_TIMEOUT = 20
 MAX_FEED_BYTES = 8_000_000
 MAX_CALENDARS = 16
 MAX_CALENDAR_NAME = 128
@@ -117,7 +124,9 @@ def occurrence_dates(start: datetime, rule_value: str, horizon: date) -> Iterabl
     cursor = start
     limit = datetime.combine(horizon + timedelta(days=1), datetime.min.time(), tzinfo=start.tzinfo)
 
-    while cursor < limit and cursor.date() <= horizon:
+    for _ in range(MAX_DATE_ITERATIONS):
+        if cursor >= limit or cursor.date() > horizon:
+            break
         matches = False
         if freq == "DAILY":
             matches = (cursor.date() - start.date()).days % interval == 0
@@ -177,6 +186,8 @@ def parse_events(text: str, now: datetime, horizon: date, calendar_name: str = "
         elif line == "END:VEVENT":
             if current and "DTSTART" in current:
                 vevents.append(current)
+                if len(vevents) >= MAX_VEVENTS:
+                    break
             current = None
         elif current is not None and ":" in line:
             name, params, value = property_value(line)
@@ -203,6 +214,8 @@ def parse_events(text: str, now: datetime, horizon: date, calendar_name: str = "
             hidden.update(moment(entry) for entry in event["EXDATE"])
 
     for current in vevents:
+        if len(result) >= MAX_OCCURRENCES:
+            break
         if current.get("STATUS", ({}, ""))[1].upper() == "CANCELLED":
             continue
         hidden = skipped.get(current.get("UID", ({}, ""))[1], set()) if "RRULE" in current else set()
@@ -224,6 +237,8 @@ def parse_events(text: str, now: datetime, horizon: date, calendar_name: str = "
         rule = current.get("RRULE", ({}, ""))[1]
         starts = occurrence_dates(start, rule, horizon) if rule else [start]
         for occurrence in starts:
+            if len(result) >= MAX_OCCURRENCES:
+                break
             if occurrence in hidden:
                 continue
             if not all_day:
@@ -238,6 +253,8 @@ def parse_events(text: str, now: datetime, horizon: date, calendar_name: str = "
                 if not all_day and occurrence < now:
                     continue
             for active_date in active_event_dates(occurrence, occurrence_end, all_day, horizon):
+                if len(result) >= MAX_OCCURRENCES:
+                    break
                 if active_date.date() < now.date():
                     continue
                 day = "HOY" if active_date.date() == now.date() else "MAÑANA" if active_date.date() == now.date() + timedelta(days=1) else f"{WEEKDAYS[active_date.weekday()]} {active_date.day}"
@@ -299,10 +316,10 @@ def is_secure_ical_url(url: str) -> bool:
     return parsed.scheme.lower() == "https" and bool(parsed.netloc)
 
 
-def fetch_calendar(url: str) -> str:
+def fetch_calendar(url: str, timeout: float = 15) -> str:
     request = Request(url, headers={"User-Agent": "omarchy-calendar-agenda/1.0"})
     opener = build_opener(HTTPSOnlyRedirectHandler())
-    with opener.open(request, timeout=15) as response:
+    with opener.open(request, timeout=timeout) as response:
         return read_calendar_response(response)
 
 
@@ -339,18 +356,43 @@ def main(argv: list[str] | None = None) -> None:
     horizon = now.date() + timedelta(days=HORIZON_DAYS)
     events: list[dict[str, object]] = []
     errors: list[str] = []
-    for source in sources:
-        url = source["icalUrl"]
-        if not is_secure_ical_url(url):
-            errors.append(source["name"])
-            continue
-        try:
-            events.extend(parse_events(fetch_calendar(url), now, horizon, source["name"]))
-        except Exception:
-            errors.append(source["name"])
+    deadline = time.monotonic() + WORKER_TIMEOUT
+
+    class WorkerDeadline(BaseException):
+        pass
+
+    def deadline_expired(signum, frame):
+        raise WorkerDeadline()
+
+    previous_handler = signal.signal(signal.SIGALRM, deadline_expired)
+    signal.setitimer(signal.ITIMER_REAL, WORKER_TIMEOUT)
+    index = 0
+    timed_out = False
+    try:
+        for index, source in enumerate(sources):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise WorkerDeadline()
+            url = source["icalUrl"]
+            if not is_secure_ical_url(url):
+                errors.append(source["name"])
+                continue
+            try:
+                events.extend(parse_events(fetch_calendar(url, timeout=min(15, remaining)), now, horizon, source["name"]))
+            except Exception:
+                errors.append(source["name"])
+    except WorkerDeadline:
+        timed_out = True
+        errors.extend(source["name"] for source in sources[index:] if source["name"] not in errors)
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous_handler)
 
     events.sort(key=lambda item: (str(item.get("date", "")), str(item.get("time", "")), str(item.get("title", ""))))
-    json_out(updated=now.isoformat(), events=events[:MAX_EVENTS], calendars=[source["name"] for source in sources], error=(_t("No se pudo actualizar: ", "Could not refresh: ") + ", ".join(errors)) if errors else "")
+    error = (_t("No se pudo actualizar: ", "Could not refresh: ") + ", ".join(errors)) if errors else ""
+    if timed_out:
+        error += _t(" (tiempo agotado)", " (deadline exceeded)")
+    json_out(updated=now.isoformat(), events=events[:MAX_EVENTS], calendars=[source["name"] for source in sources], error=error)
 
 
 if __name__ == "__main__":

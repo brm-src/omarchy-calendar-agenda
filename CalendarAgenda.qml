@@ -177,6 +177,7 @@ BarWidget {
     if (calendarProc.running) return
     loading = true
     errorMessage = ""
+    calendarProc.timedOut = false
     calendarProc.command = ["python3", eventScript, "--lang", uiLanguage]
     calendarProc.running = true
   }
@@ -244,11 +245,23 @@ BarWidget {
     onTriggered: root.refresh()
   }
 
+  Timer {
+    interval: 25000
+    running: calendarProc.running
+    onTriggered: {
+      calendarProc.timedOut = true
+      root.errorMessage = root.words("Se agotó el tiempo de actualización.", "Calendar refresh timed out.")
+      root.loading = false
+      calendarProc.running = false
+    }
+  }
+
   Process {
     id: calendarProc
+    property bool timedOut: false
     stdout: StdioCollector {
       waitForEnd: true
-      onStreamFinished: root.applyPayload(text)
+      onStreamFinished: { if (!calendarProc.timedOut) root.applyPayload(text) }
     }
     onExited: function(exitCode) {
       root.loading = false

@@ -2,6 +2,8 @@ import importlib.util
 import io
 import json
 import time
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import unittest
 from contextlib import redirect_stdout
 from datetime import datetime
@@ -15,6 +17,50 @@ spec.loader.exec_module(module)
 
 
 class CalendarEventsTests(unittest.TestCase):
+    def test_large_feed_is_bounded(self):
+        now = datetime.now().astimezone()
+        event = f"BEGIN:VEVENT\nDTSTART;VALUE=DATE:{now:%Y%m%d}\nRRULE:FREQ=DAILY\nEND:VEVENT\n"
+        feed = "BEGIN:VCALENDAR\n" + event * 100_000 + "END:VCALENDAR\n"
+        started = time.monotonic()
+        with patch.object(module, "event_link", wraps=module.event_link) as links:
+            events = module.parse_events(feed, now, now.date() + module.timedelta(days=30))
+        self.assertLess(time.monotonic() - started, 3)
+        self.assertEqual(len(events), module.MAX_EVENTS)
+        self.assertLessEqual(links.call_count, module.MAX_EVENTS * 8)
+
+    def test_overall_deadline_skips_remaining_feeds(self):
+        requests = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                requests.append(self.path)
+                time.sleep(0.8)
+                self.send_response(200)
+                self.end_headers()
+
+            def log_message(self, format, *args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        url = f"http://127.0.0.1:{server.server_port}"
+        config = {"calendars": [{"name": name, "icalUrl": url + "/" + name} for name in ("slow", "skipped")]}
+        output = io.StringIO()
+        started = time.monotonic()
+        try:
+            with patch.object(module, "WORKER_TIMEOUT", 0.2, create=True), patch.object(module, "load_config", return_value=config), patch.object(module, "is_secure_ical_url", return_value=True), redirect_stdout(output):
+                module.main(["--lang", "en"])
+            elapsed = time.monotonic() - started
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join()
+        self.assertLess(elapsed, 0.7)
+        self.assertEqual(requests, ["/slow"])
+        self.assertIn("skipped", json.loads(output.getvalue())["error"])
+        self.assertIn("deadline exceeded", json.loads(output.getvalue())["error"])
+
     def test_requires_https_for_private_feed(self):
         self.assertTrue(module.is_secure_ical_url("https://calendar.example.test/private.ics"))
         self.assertFalse(module.is_secure_ical_url("http://calendar.example.test/private.ics"))
