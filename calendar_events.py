@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import io
 import os
 import re
 import signal
@@ -21,6 +22,8 @@ MAX_EVENTS = 64
 # ponytail: truncate very large feeds; use a streaming top-k parser if needed.
 MAX_OCCURRENCES = MAX_EVENTS * 8
 MAX_VEVENTS = 2048
+# ponytail: reject feeds exceeding this exception budget; stream to disk if needed.
+MAX_EXCEPTIONS = 8192
 MAX_DATE_ITERATIONS = 200_000
 WORKER_TIMEOUT = 20
 MAX_FEED_BYTES = 8_000_000
@@ -45,14 +48,23 @@ def json_out(**payload: object) -> None:
     print(json.dumps(payload, ensure_ascii=False))
 
 
-def unfold(text: str) -> list[str]:
-    lines: list[str] = []
-    for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
-        if line.startswith((" ", "\t")) and lines:
-            lines[-1] += line[1:]
+def unfold(text: str) -> Iterable[str]:
+    line_buffer = io.StringIO()
+    has_line = False
+    for match in re.finditer(r"[^\r\n]*(?:\r\n|\r|\n|$)", text):
+        if match.start() == len(text) and text and not text.endswith(("\r", "\n")):
+            break
+        line = match.group().rstrip("\r\n")
+        if line.startswith((" ", "\t")) and has_line:
+            line_buffer.write(line[1:])
         else:
-            lines.append(line)
-    return lines
+            if has_line:
+                yield line_buffer.getvalue()
+            line_buffer = io.StringIO()
+            line_buffer.write(line)
+            has_line = True
+    if has_line:
+        yield line_buffer.getvalue()
 
 
 def unescape(value: str) -> str:
@@ -180,6 +192,7 @@ def parse_events(text: str, now: datetime, horizon: date, calendar_name: str = "
     result: list[dict[str, object]] = []
     vevents: list[dict] = []
     current: dict | None = None
+    exception_count = 0
     for line in unfold(text):
         if line == "BEGIN:VEVENT":
             current = {"EXDATE": []}
@@ -192,8 +205,16 @@ def parse_events(text: str, now: datetime, horizon: date, calendar_name: str = "
         elif current is not None and ":" in line:
             name, params, value = property_value(line)
             if name == "EXDATE":
-                current["EXDATE"].extend((params, item) for item in value.split(",") if item)
+                for match in re.finditer(r"[^,]+", value):
+                    exception_count += 1
+                    if exception_count > MAX_EXCEPTIONS:
+                        raise ValueError("Calendar exception limit exceeded")
+                    current["EXDATE"].append((params, match.group()))
             else:
+                if name == "RECURRENCE-ID":
+                    exception_count += 1
+                    if exception_count > MAX_EXCEPTIONS:
+                        raise ValueError("Calendar exception limit exceeded")
                 current[name] = (params, value)
 
     def moment(entry: tuple[dict[str, str], str]) -> datetime | None:

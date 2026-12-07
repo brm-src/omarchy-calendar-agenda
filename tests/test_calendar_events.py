@@ -75,7 +75,23 @@ class CalendarEventsTests(unittest.TestCase):
 
     def test_unfolds_long_ical_lines(self):
         text = "SUMMARY:This is a long\\n\n folded title"
-        self.assertEqual(module.unfold(text), ["SUMMARY:This is a long\\nfolded title"])
+        self.assertEqual(list(module.unfold(text)), ["SUMMARY:This is a long\\nfolded title"])
+
+    def test_unfold_is_lazy(self):
+        lines = module.unfold("first\n" + "later\n" * 100_000)
+        self.assertEqual(next(lines), "first")
+
+    def test_exception_entries_are_bounded(self):
+        now = datetime.now().astimezone()
+        start = f"DTSTART;VALUE=DATE:{now:%Y%m%d}\n"
+        feeds = [
+            "BEGIN:VEVENT\n" + start + "RRULE:FREQ=DAILY\nEXDATE:" + ",".join(["20260101"] * 10_000) + "\nEND:VEVENT\n",
+            ("BEGIN:VEVENT\n" + start + "RECURRENCE-ID:20260101\nEND:VEVENT\n") * 5,
+        ]
+        for feed in feeds:
+            with self.subTest(kind=feed[:100]), patch.object(module, "MAX_EXCEPTIONS", 3, create=True):
+                with self.assertRaises(ValueError):
+                    module.parse_events(feed, now, now.date())
 
     def test_parses_timed_event_and_unescapes_title(self):
         now = datetime.fromisoformat("2026-08-14T07:00:00-04:00")
